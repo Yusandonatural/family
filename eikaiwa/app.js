@@ -1,6 +1,6 @@
 /* =========================================================
    えいかいわコース
-   - ステップは ../study/js/conversation.js の CONV_STEPS（年少〜中3 の 45ステップ）
+   - ステップは ../study/js/conversation.js の CONV_STEPS（年少〜中3 の 45ステップ）＋ hs.js（高1〜高3 の 30ステップ）＝ 75ステップ
    - だれが やるかは まなびポイント（KidsPoints）の 子どもを つかう（いりぐちで えらんだ子）
    - 1つの ひょうげん・やりとりを せいかいすると「おぼえた」で、もう 出さない。ぜんぶ おぼえたら つぎの ステップへ
    - まちがえた ものは「まちがいノート」(p.miss) に入り、せいかいするまで つぎの レッスンで また出る
@@ -16,13 +16,16 @@
   const RECENT = 10 * 60 * 1000; // おさらいでも 10ぷん いないに 出した ものは 出さない
   const QN = 10;             // 1レッスンの もんだい数
   const HUB = 'https://yusandonatural.github.io/idea-/kids/';
-  const GRADES = ['年少', '年中', '年長', '小1', '小2', '小3', '小4', '小5', '小6', '中1', '中2', '中3'];
-  // ステップの まとまり（g = 目安の学年 0〜10）
+  const GRADES = ['年少', '年中', '年長', '小1', '小2', '小3', '小4', '小5', '小6', '中1', '中2', '中3', '高1', '高2', '高3'];
+  // ステップの まとまり（g = 目安の学年 0〜13。11〜13 は 高1〜高3）
   const BANDS = [
     { name: 'はじめての えいご', sub: 'ようじ〜小学校', test: (g) => g <= 7, color: '#38a169' },
     { name: '中学1年', sub: 'じこしょうかい・ふだんの こと', test: (g) => g === 8, color: '#3182ce' },
     { name: '中学2年', sub: 'よてい・くらべる・いけん', test: (g) => g === 9, color: '#805ad5' },
-    { name: '中学3年', sub: 'けいけん・せつめい・はなしあい', test: (g) => g >= 10, color: '#d53f8c' },
+    { name: '中学3年', sub: 'けいけん・せつめい・はなしあい', test: (g) => g === 10, color: '#d53f8c' },
+    { name: '高校1年', sub: 'ざつだん・あいづち・ちゅうもん', test: (g) => g === 11, color: '#dd6b20' },
+    { name: '高校2年', sub: 'りょこう・ていあん・オンライン', test: (g) => g === 12, color: '#319795' },
+    { name: '高校3年', sub: 'はっぴょう・めんせつ・ディベート', test: (g) => g >= 13, color: '#2d3748' },
   ];
   const bandOf = (st) => BANDS.findIndex((b) => b.test(st.g));
 
@@ -179,7 +182,7 @@
           <small>いまの ステップ ${Math.min(p.si, STEPS.length - 1) + 1} / ${STEPS.length}</small>
           <h2>${esc(STEPS[Math.min(p.si, STEPS.length - 1)].title)}</h2>
           <div class="bar"><i style="width:${Math.round(Math.min(p.si, STEPS.length) / STEPS.length * 100)}%"></i></div>
-          <small>中3まで ${Math.round(Math.min(p.si, STEPS.length) / STEPS.length * 100)}% ・ クリア ${done}</small>
+          <small>高3まで ${Math.round(Math.min(p.si, STEPS.length) / STEPS.length * 100)}% ・ クリア ${done}</small>
         </div>
         <button class="btn primary go-now">▶ つづける</button>
       </div>`;
@@ -434,7 +437,7 @@
       if (si === p.si && p.si < STEPS.length) p.si = si + 1;
       msg = si + 1 < STEPS.length
         ? `<div class="clear">🎉 ステップ${si + 1}「${esc(st.title)}」クリア！<br><small>つぎは ステップ${si + 2}「${esc(STEPS[si + 1].title)}」</small></div>`
-        : '<div class="clear">🏆 中3まで ぜんぶ クリア！ えいごで かいわが できるね！</div>';
+        : '<div class="clear">🏆 高3まで ぜんぶ クリア！ えいごで しっかり かいわが できるね！</div>';
     }
     save();
     if (KPA) KPA.flush();
