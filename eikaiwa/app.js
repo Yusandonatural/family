@@ -198,9 +198,9 @@
       idx.forEach((i) => {
         const st = STEPS[i], pr = stepProgress(i);
         const cleared = !!p.cleared[st.id], locked = i > p.si, curr = i === p.si;
-        html += `<button class="step ${cleared ? 'done' : ''} ${locked ? 'locked' : ''} ${curr ? 'curr' : ''}" data-si="${i}" style="--c:${b.color}" ${locked ? 'aria-disabled="true"' : ''}>
+        html += `<button class="step ${cleared ? 'done' : ''} ${locked ? 'locked' : ''} ${curr ? 'curr' : ''}" data-si="${i}" style="--c:${b.color}">
           <span class="no">${i + 1}</span><span class="ic">${locked ? '🔒' : st.icon}</span>
-          <span class="tt"><b>${esc(st.title)}</b><small>${cleared ? '✅ クリア' : locked ? 'まだ ひらいていないよ' : `おぼえた ${pr.got} / ${pr.total}`}</small></span>
+          <span class="tt"><b>${esc(st.title)}</b><small>${p.cleared[st.id] === 'skip' ? '⏩ とびきゅう' : cleared ? '✅ クリア' : locked ? '🔒 タップで とびきゅう テスト' : `おぼえた ${pr.got} / ${pr.total}`}</small></span>
         </button>`;
       });
       html += '</div>';
@@ -210,7 +210,7 @@
     bindHeader();
     $('.go-now').onclick = () => showStep(Math.min(p.si, STEPS.length - 1));
     if ($('.go-verbs')) $('.go-verbs').onclick = showVerbs;
-    $$('.step').forEach((b) => b.onclick = () => { if (b.classList.contains('locked')) { tone(false); return; } showStep(+b.dataset.si); });
+    $$('.step').forEach((b) => b.onclick = () => { if (b.classList.contains('locked')) { askSkip('step', +b.dataset.si); return; } showStep(+b.dataset.si); });
     const c = $('.step.curr'); if (c) c.scrollIntoView({ block: 'center' });
   }
 
@@ -342,7 +342,7 @@
       ${body}
       <div class="fb"></div>
     </section>`);
-    $('.quit').onclick = () => { stopRec(); if (L.verb != null) showVerbSet(L.verb); else showStep(L.si); };
+    $('.quit').onclick = () => { stopRec(); if (L.test) (L.test.kind === 'verb' ? showVerbs : showMap)(); else if (L.verb != null) showVerbSet(L.verb); else showStep(L.si); };
     if (q.audio) { setTimeout(() => say(q.audio), 250); $$('.sp').forEach((b) => b.onclick = () => say(q.audio)); }
     let answered = false;
     const finish = (ok, shown) => {
@@ -350,12 +350,16 @@
       tone(ok);
       const P = prog(), m = P.m;
       P.miss = P.miss || {}; P.seen = P.seen || {};
-      P.seen[q.u.key] = Date.now();
-      if (ok) {
+      if (L.test) {
+        // とびきゅう テスト：おぼえた・まちがいノートは かえない。もういちども なし
+        if (ok) { L.good++; P.xp += 10; if (KPA) KPA.correct(); }
+      } else if (ok) {
+        P.seen[q.u.key] = Date.now();
         L.good++; P.xp += 10; if (KPA) KPA.correct();
         m[q.u.key] = Math.max(m[q.u.key] || 0, MASTER); // せいかいしたら おぼえた → もう 出さない
         delete P.miss[q.u.key];                          // まちがいノートからも けす
       } else {
+        P.seen[q.u.key] = Date.now();
         P.miss[q.u.key] = (P.miss[q.u.key] || 0) + 1;    // まちがいノートに いれる（つぎの レッスンでも 出る）
         if (!L.retry.has(q.u.key)) { L.retry.add(q.u.key); L.qs.push(q.u.kind === 'verb' ? makeVQ(q.u) : makeQ(q.u)); } // この レッスンの さいごに もういちど
       }
@@ -427,6 +431,7 @@
     }
   }
   function endLesson(L) {
+    if (L.test) return endSkipTest(L);
     if (L.verb != null) return endVerbLesson(L);
     const p = prog(), si = L.si, st = STEPS[si];
     const pr = stepProgress(si);
@@ -487,7 +492,7 @@
         const pr = vsetProgress(i), locked = i > o.open, done = pr.got >= pr.total;
         html += `<button class="step ${done ? 'done' : ''} ${locked ? 'locked' : ''} ${i === o.open && !done ? 'curr' : ''}" data-vs="${i}" style="--c:${b.color}">
           <span class="no">${i + 1}</span><span class="ic">${locked ? '🔒' : VSETS[i][0].e}</span>
-          <span class="tt"><b>${esc(VSETS[i].slice(0, 4).map((v) => v.en).join(' · '))} …</b><small>${done ? '✅ クリア' : locked ? 'まだ ひらいていないよ' : `おぼえた ${pr.got} / ${pr.total}`}</small></span></button>`;
+          <span class="tt"><b>${esc(VSETS[i].slice(0, 4).map((v) => v.en).join(' · '))} …</b><small>${done ? '✅ クリア' : o.cleared[i] === 'skip' ? '⏩ とびきゅう' : locked ? '🔒 タップで とびきゅう テスト' : `おぼえた ${pr.got} / ${pr.total}`}</small></span></button>`;
       }
       html += '</div>';
     });
@@ -495,7 +500,7 @@
     render(html);
     bindHeader();
     $('.back').onclick = showMap;
-    $$('.step[data-vs]').forEach((b) => b.onclick = () => { if (b.classList.contains('locked')) { tone(false); return; } showVerbSet(+b.dataset.vs); });
+    $$('.step[data-vs]').forEach((b) => b.onclick = () => { if (b.classList.contains('locked')) { askSkip('verb', +b.dataset.vs); return; } showVerbSet(+b.dataset.vs); });
     const c = $('.step.curr[data-vs]'); if (c) c.scrollIntoView({ block: 'center' });
   }
   function showVerbSet(si) {
@@ -583,6 +588,75 @@
     </section>`);
     $('.again').onclick = () => startVerbLesson(next ? si + 1 : si);
     $('.tomap').onclick = showVerbs;
+  }
+
+  // ---------- とびきゅう テスト ----------
+  // ひらいていない ステップ（どうしの セット）を タップすると、そこまでの ぶんから テスト。8わり せいかいで そこまで すすめる
+  const TEST_PASS = 0.8;
+  const testSize = (n) => Math.max(10, Math.min(20, n));
+  function noSpeak(make, u) { let q; for (let i = 0; i < 8; i++) { q = make(u); if (q.k !== 'speak') return q; } return q; }
+  function skipInfo(kind, target) {
+    const from = kind === 'step' ? prog().si : vb().open;
+    const name = kind === 'step' ? `ステップ${target + 1}「${STEPS[target].title}」` : `どうし セット${target + 1}`;
+    return { from, name, qn: testSize(target - from) };
+  }
+  function askSkip(kind, target) {
+    const { from, name, qn } = skipInfo(kind, target);
+    if (target <= from) return kind === 'step' ? showStep(target) : showVerbSet(target);
+    const unit = kind === 'step' ? 'ステップ' : 'セット';
+    render(header() + `<section class="screen skiptest">
+      <button class="back">← もどる</button>
+      <div class="card skipcard"><div class="big-ic">⏩</div><h2>とびきゅう テスト</h2>
+        <p><b>${esc(name)}</b> まで いっきに すすめるよ。</p>
+        <p>${unit} ${from + 1}〜${target} から ${qn}もん。<b>${Math.ceil(qn * TEST_PASS)}もん いじょう</b> せいかいで ごうかく！</p>
+        <p class="note">とばした ${unit}も あとから いつでも れんしゅう できるよ。<br>テストで まちがえても まちがいノートには はいらないよ。</p></div>
+      <button class="btn primary big go-test">▶ テスト スタート</button>
+    </section>`);
+    bindHeader();
+    $('.back').onclick = kind === 'step' ? showMap : showVerbs;
+    $('.go-test').onclick = () => startSkipTest(kind, target);
+  }
+  function startSkipTest(kind, target) {
+    const { from, qn } = skipInfo(kind, target);
+    const units = [];
+    for (let j = from; j < target; j++) {
+      if (kind === 'step') units.push(...unitsOf(j));
+      else units.push(...VSETS[j].map((v) => ({ key: vkey(v), si: j, kind: 'verb', v })));
+    }
+    // とばす ステップ（セット）から まんべんなく えらぶ
+    const by = new Map();
+    shuffle(units).forEach((u) => { if (!by.has(u.si)) by.set(u.si, []); by.get(u.si).push(u); });
+    const groups = shuffle([...by.values()]), order = [];
+    for (let k = 0; order.length < qn && groups.some((g) => g.length); k++) { const g = groups[k % groups.length]; if (g.length) order.push(g.pop()); }
+    const qs = shuffle(order).map((u) => noSpeak(u.kind === 'verb' ? makeVQ : makeQ, u));
+    nextQ({ si: from, verb: kind === 'verb' ? from : null, test: { kind, from, target }, qs, i: 0, good: 0, skip: 0, retry: new Set() });
+  }
+  function endSkipTest(L) {
+    const t = L.test, p = prog(), name = skipInfo(t.kind, t.target).name;
+    const total = L.qs.length - L.skip, need = Math.ceil(total * TEST_PASS), pass = total > 0 && L.good >= need;
+    if (pass) {
+      if (t.kind === 'step') {
+        for (let j = t.from; j < t.target; j++) p.cleared[STEPS[j].id] = p.cleared[STEPS[j].id] || 'skip';
+        p.si = Math.max(p.si, t.target);
+      } else {
+        const o = vb();
+        for (let j = t.from; j < t.target; j++) o.cleared[j] = o.cleared[j] || 'skip';
+        o.open = Math.max(o.open, t.target);
+      }
+    }
+    save();
+    if (KPA) KPA.flush();
+    render(`<section class="screen result">
+      <div class="big-ic">${pass ? '🎉' : '💪'}</div>
+      <h2>${pass ? 'とびきゅう ごうかく！' : 'おしい！'}</h2>
+      <p class="score">${L.good} / ${total} せいかい</p>
+      ${pass ? `<div class="clear">⏩ <b>${esc(name)}</b> から はじめられるよ！</div>`
+        : `<p>ごうかくまで あと ${need - L.good}もん。とちゅうの ステップで れんしゅうしてから、また チャレンジしてね。</p>`}
+      <button class="btn primary big go">${pass ? '▶ はじめる' : '▶ もういちど テスト'}</button>
+      <button class="btn big ghost tomap">${t.kind === 'verb' ? 'どうし いちらんに もどる' : 'ロードに もどる'}</button>
+    </section>`);
+    $('.go').onclick = () => (pass ? (t.kind === 'verb' ? showVerbSet(t.target) : showStep(t.target)) : startSkipTest(t.kind, t.target));
+    $('.tomap').onclick = t.kind === 'verb' ? showVerbs : showMap;
   }
 
   // ---------- 画面：かいわ れんしゅう（ロールプレイ） ----------
