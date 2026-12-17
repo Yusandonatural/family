@@ -17,6 +17,10 @@
   const STREAK_BADGES = [3, 7, 14, 30, 50, 100, 200, 365];
   const NO_REPEAT_MS = 10 * 60 * 1000; // おなじ問題を 出さない 時間（10ぷん）
   const IDLE_LIMIT = 90;       // 秒。この間 なにもしないと タイマーを とめる
+  // レッスンは 時間ではなく「とけた もんだい」で すすむ（1もん ＝ べんきょう なんびょう ぶん）
+  const SEC_PER_OK = 30;       // せいかい 1もん ＝ 30びょう ぶん（10ぷん ＝ 20もん）
+  const SEC_PER_NG = 10;       // まちがい 1もん ＝ 10びょう ぶん（ちょうせん した ぶん）
+  const okLeft = (sec) => Math.max(0, Math.ceil(sec / SEC_PER_OK));
   const ENRATIOS = [0.5, 0.6, 0.7, 0.8, 0.9];
 
   // ---------- 保存 ----------
@@ -482,7 +486,7 @@
               <div class="today-txt">
                 <h2>${ls ? `レッスン ${ls}かい クリア！🎉` : 'きょうの レッスン'}</h2>
                 <div class="ldots" aria-label="きょうの レッスン">${lessonDots}</div>
-                <p>${can ? `あと <b>${Math.ceil((target - lsec) / 60)}ぷん</b> で ゲーム <b>+${p.gameMin}ぷん</b>！` : 'きょうの レッスンは ここまで。よく がんばったね！'}</p>
+                <p>${can ? `あと <b>${okLeft(target - lsec)}もん</b> せいかい で ゲーム <b>+${p.gameMin}ぷん</b>！` : 'きょうの レッスンは ここまで。よく がんばったね！'}</p>
                 <p class="mix">えいご ${Math.round(p.enRatio * 100)}% ・ さんすう ${100 - Math.round(p.enRatio * 100)}%</p>
                 <div class="lv-chips"><span class="lv-chip en">🔤 えいご ${GRADES[L.enStage]} Lv.${L.en}</span><span class="lv-chip math">🔢 さんすう Lv.${L.math}</span>${(d.quests || []).length ? `<span class="lv-chip quest">⚔️ クエスト ${(d.quests || []).length}こ ・ ★${(d.quests || []).reduce((a, x) => a + x.st, 0)}</span>` : ''}</div>
                 ${studyBtn}
@@ -778,7 +782,7 @@
         tlabel.textContent = `ボーナス れんしゅう ${fmt(sessionSec)}`;
       } else {
         tfill.style.width = Math.min(100, (d.lessonSec / target) * 100) + '%';
-        tlabel.textContent = timeUp ? 'この クエストで レッスン クリア！' : `レッスン${lessonsOf(d) + 1} のこり ${fmt(target - d.lessonSec)}`;
+        tlabel.textContent = timeUp ? 'この クエストで レッスン クリア！' : `レッスン${lessonsOf(d) + 1} あと ${okLeft(target - d.lessonSec)}もん`;
       }
       $('.sstars b').textContent = sessionXP;
     }
@@ -827,8 +831,7 @@
     every(1000, () => {
       if (paused || document.hidden) return;
       if (Date.now() - lastAct > IDLE_LIMIT * 1000) { pause(); return; }
-      d.sec += 1; sessionSec += 1;
-      if (rewardable) { d.lessonSec += 1; if (d.lessonSec >= target) timeUp = true; }
+      d.sec += 1; sessionSec += 1; // じっさいの じかん（きろく用。レッスンは もんだいで すすむ）
       if (d.sec % 10 === 0) save();
       updateBar();
     });
@@ -938,6 +941,9 @@
       const ok = q.type === 'input' ? Math.abs(parseFloat(val) - parseFloat(q.answer)) < 1e-9 : val === q.answer;
       // きろく
       d.q += 1; if (ok) d.c += 1;
+      // レッスンの すすみ：といた もんだい ぶんだけ
+      if (rewardable) { d.lessonSec += ok ? SEC_PER_OK : SEC_PER_NG; if (d.lessonSec >= target) timeUp = true; }
+      updateBar();
       const kk = (p.kinds[q.kind] = p.kinds[q.kind] || { q: 0, c: 0 });
       kk.q += 1; if (ok) kk.c += 1;
       let goalMsg = null;
@@ -1425,7 +1431,7 @@
       const d = p.days[dkey()] || { sec: 0, q: 0, c: 0 };
       return `<div class="prow">
         <div class="pinfo"><span class="av">${p.avatar}</span><div><b>${esc(p.name)}</b> <small>${GRADES[p.grade]}</small><br>
-          <small>きょう ${Math.floor(d.sec / 60)}分 / ${p.studyMin}分・${d.q}問 正解${d.q ? Math.round((d.c / d.q) * 100) : 0}%・レッスン${lessonsOf(d)}回・🔥${streak(p)}日</small></div></div>
+          <small>いまのレッスン ${Math.floor(lessonSecOf(d) / 60)}分相当 / ${p.studyMin}分（実時間${Math.floor(d.sec / 60)}分）・${d.q}問 正解${d.q ? Math.round((d.c / d.q) * 100) : 0}%・レッスン${lessonsOf(d)}回・🔥${streak(p)}日</small></div></div>
         <div class="pbtns">
           <button class="btn sm edit" data-id="${p.id}">せってい</button>
           <button class="btn sm ghost report" data-id="${p.id}">きろく</button>
@@ -1502,7 +1508,7 @@
             <li>毎日「べんきょう スタート」。英語（約7割）と算数（約3割）の問題が学年に合わせて出ます。</li>
             <li><b>⚔️ クエスト制：</b>10問で1クエスト。8割以上正解するとその場でレベルアップ、星とXPがもらえてプレイヤーレベルが上がります。<b>英語は小1→小6→中1→中2→中3の順に段階が進み</b>（各段階Lv1〜6、Lv6で8割正解すると次の段階へ）、<b>算数はその学年の内容まで</b>です。<b>一度正解した問題は二度と出ず、まちがえた問題だけ</b>クエストの最後と次の日以降に正解するまで出ます。</li>
             <li><b>🎯 目標：</b>英語は「英語で会話ができる」をゴールにした15ステップの「えいかいわロード」で進みます（あいさつ → 気持ち → 名前 → 好きなもの … → 自己紹介スピーチ）。聞き取り・受け答え・穴うめ・並べかえに加え、マイクで<b>声に出して言う練習</b>もあります。目標のステップと期限、算数で重点的にやる単元は、お子さまの「せってい」で決められます。</li>
-            <li>タイマーは <b>問題に取り組んでいる間だけ</b> 進みます（${IDLE_LIMIT}秒操作がないと自動で止まります）。途中でやめても続きから再開できます。</li>
+            <li>レッスンは時間ではなく<b>解いた問題の量</b>で進みます（正解1問＝${SEC_PER_OK}秒分、まちがい1問＝${SEC_PER_NG}秒分。10分のレッスン＝正解${okLeft(600)}問相当）。画面を開いたままでは進みません。途中でやめても続きから再開できます。</li>
             <li><b>レッスン1回（標準10分）をクリアするごとに、ゲームタイム10分</b>がもらえます。2回やれば20分、3回で30分と貯まります。時間はお子さまごとに変えられます（1日の上限回数はお子さまごとの設定で変更できます）。</li>
             <li>ゲームタイムは「スタート／ストップ」で使った分だけ減ります。残り5分・1分でお知らせ、0分でアラームが鳴ります。その日のうちに使い切りです。</li>
             <li>正解率に合わせて「かんたん」「ふつう」の難しさが自動で切り替わります。<b>同じ問題は10分間は出ません</b>（まちがえた問題は10分後にもう一度出ます）。</li>
